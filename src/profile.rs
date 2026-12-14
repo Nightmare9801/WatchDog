@@ -12,3 +12,9 @@ pub const DELAY_SECONDS : u64 = 30; // Delay in seconds between each scan
 pub const SHOULD_PROFILE : bool = true; // Whether to profile the system or not
 pub const SHOULD_LOG : bool = true; // Whether to log the system or not
 pub const SHOULD_LOG_RESOURCES : bool = true; // Whether to log the system resources or not
+pub const MIN_LEAK_RATE : f64 = 16.0; // Minimum leak rate to consider a process as leaking
+pub const MIN_R2 : f64 = 0.75; // Minimum R^2 value to consider a process as leaking
+
+pub fn initialize_profile() {
+    
+}

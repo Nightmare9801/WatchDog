@@ -11,7 +11,7 @@ use crate::{SMC::SMC, handler::construct_smcs, hash::system_hash, logger::{
         ErrorLogger, 
         ResourceLogger, 
         SystemLogger
-    }, profile::{self, DELAY_SECONDS, HIGH_CPU_USAGE, HIGH_RAM_USAGE, N}
+    }, profile::{self, DELAY_SECONDS, HIGH_CPU_USAGE, HIGH_RAM_USAGE, MIN_LEAK_RATE, MIN_R2, N}
 };
 
 pub struct UsageDeterminer {
@@ -54,14 +54,13 @@ impl UsageDeterminer {
 
         let mut resource_logger = ResourceLogger::new();
         let mut system_logger = SystemLogger::new();
-        loop {  
-            let mut payload : Vec<SMC> = Vec::new();
-
+        let mut payload : Vec<SMC> = Vec::new();
+        loop {
             construct_smcs(&mut sys, &mut payload);
 
             resource_logger.log(sys_hash, &payload);
 
-            self.curr_payload = payload;
+            self.curr_payload = payload.clone();
             self.scan_tick += 1;
 
             self.track(&mut sys, &mut system_logger);
@@ -126,7 +125,7 @@ impl UsageDeterminer {
 
                     let (m_kb_per_sec, r2) = get_m_and_r2(r, time);
 
-                    if m_kb_per_sec > 0.0 && r2 > 0.75 {
+                    if m_kb_per_sec > MIN_LEAK_RATE && r2 > MIN_R2 {
                         system_logger.log(&format!(
                             "PID: {}, RAM Leak Detected! Rate: {:.2} KB/s, R²: {:.4}",
                             smc.pid_code, m_kb_per_sec, r2
@@ -151,7 +150,7 @@ impl UsageDeterminer {
     }
 }
 
-fn get_m_and_r2(r: [u64; N], time: [u64; N]) -> (f64, f64) {
+fn get_m_and_r2(r: Vec<u64>, time: Vec<u64>) -> (f64, f64) {
     let mut m_kb_per_sec = 0.0;
     let mut r2 = 0.0;
 
@@ -213,6 +212,7 @@ pub struct RamRing {
     ram : [u64; N],
     time : [u64; N],
     idx : usize,
+    len : usize,
 }
 
 impl RamRing {
@@ -221,6 +221,7 @@ impl RamRing {
             ram : [0; N],
             time : [0; N],
             idx : 0,
+            len : 0,
         }
     }
 
@@ -228,16 +229,15 @@ impl RamRing {
         self.ram[self.idx] = ram;
         self.time[self.idx] = time;
         self.idx = (self.idx + 1) % N;
+        self.len += 1;
     }
 
-    pub fn get_ram(&self) -> [u64; N] {
+    pub fn get_ram(&self) -> Vec<u64> {
         let mut r = [0; N];
         let mut k = 0;
         for i in self.idx..N {
-            if self.ram[i] != 0 {
-                r[k] = self.ram[i];
-                k += 1;
-            }
+            r[k] = self.ram[i];
+            k += 1;
         }
 
         for i in 0..self.idx {
@@ -245,17 +245,19 @@ impl RamRing {
             k += 1;
         }
 
-        r
+        if self.len < N {
+            r[0..self.len].to_vec()
+        } else {
+            r[0..N].to_vec()
+        }
     }
 
-    pub fn get_time(&self) -> [u64; N] {
+    pub fn get_time(&self) -> Vec<u64> {
         let mut r = [0; N];
         let mut k = 0;
         for i in self.idx..N {
-            if self.ram[i] != 0 {
-                r[k] = self.time[i];
-                k += 1;
-            }
+            r[k] = self.time[i];
+            k += 1;
         }
 
         for i in 0..self.idx {
@@ -263,6 +265,10 @@ impl RamRing {
             k += 1;
         }
 
-        r
+        if self.len < N {
+            r[0..self.len].to_vec()
+        } else {
+            r[0..N].to_vec()
+        }
     }
 }
